@@ -1,6 +1,5 @@
 /* ============ KONFIGURASI ============ */
-/* GANTI dengan URL Web App GAS hasil deploy */
-const API_URL = 'https://script.google.com/macros/s/GANTI_DEPLOYMENT_ID/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwKJymPM_8h2LZEJsaBpFXVzCtYfg40An7bgAfrI7_l5M_YLebLZBvh47u_MF_B-9Ke/exec';
 
 const Api = {
   async get(action, params) {
