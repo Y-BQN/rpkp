@@ -11,6 +11,22 @@ const CRITERIA = [
   { key: 'kedisiplinan',     label: 'Kedisiplinan' }
 ];
 
+/* ✅ Daftar 12 periode penilaian */
+const PERIODE_LIST = [
+  '24 Jan - 23 Feb',
+  '24 Feb - 23 Mar',
+  '24 Mar - 23 Apr',
+  '24 Apr - 23 Mei',
+  '24 Mei - 23 Jun',
+  '24 Jun - 23 Jul',
+  '24 Jul - 23 Ags',
+  '24 Ags - 23 Sep',
+  '24 Sep - 23 Okt',
+  '24 Okt - 23 Nov',
+  '24 Nov - 23 Des',
+  '24 Des - 23 Jan'
+];
+
 const App = {
   state: {
     config: null,
@@ -39,9 +55,13 @@ const App = {
     this.render();
   },
 
+  /* ✅ Auto-detect periode aktif berdasarkan tanggal hari ini */
   _defaultPeriode() {
     const d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() < 6 ? '1' : '2');
+    const day = d.getDate();
+    let monthIdx = d.getMonth(); // 0 = Jan ... 11 = Des
+    if (day < 24) monthIdx = (monthIdx + 11) % 12; // wrap ke bulan sebelumnya
+    return PERIODE_LIST[monthIdx];
   },
 
   _saveUser() {
@@ -269,9 +289,13 @@ const App = {
           <p class="text-xs text-slate-500 mt-1">Penilai: ${u.nama}</p>
           <div class="mt-3">
             <label class="text-xs text-slate-500">Periode</label>
-            <input type="text" id="periodeInput" value="${this.state.periode}"
-                   class="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200
-                          text-sm focus:border-blue-500 outline-none">
+            <select id="periodeInput"
+                    class="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200
+                           text-sm focus:border-blue-500 outline-none bg-white">
+              ${PERIODE_LIST.map(p => `
+                <option value="${p}" ${p === this.state.periode ? 'selected' : ''}>${p}</option>
+              `).join('')}
+            </select>
           </div>
         </div>
 
