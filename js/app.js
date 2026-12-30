@@ -48,7 +48,6 @@ async function init() {
     }
     $('#copyright').textContent = `Copyright @ ${new Date().getFullYear()} : Rahadi S.`;
 
-    // Service worker
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
@@ -173,7 +172,6 @@ function renderTabBar() {
     btn.addEventListener('click', async () => {
       const key = btn.dataset.key;
       if (key === state.tab) return;
-      // Autosave sebelum pindah tab
       await autosaveCurrent();
       await switchTab(key);
     });
@@ -182,14 +180,13 @@ function renderTabBar() {
 
 async function autosaveCurrent() {
   try {
-    if (state.tab === 'team')   await saveTeamData();
+    // Team: TIDAK autosave (user pakai tombol "Simpan" eksplisit)
     if (state.tab === 'user')   await saveUsersData();
     if (state.tab === 'master') await saveMastersData();
   } catch (e) { console.warn('autosave err', e); }
 }
 
 async function switchTab(key) {
-  // Tab eksternal → buka window lalu kembali ke profile
   if (key === 'sop' || key === 'folder') {
     const url = key === 'sop' ? state.config['SOP'] : state.config['Folder'];
     if (url) window.open(url, '_blank');
@@ -288,33 +285,42 @@ async function renderTeam() {
     jenjang: state.user.jenjang, bidang: state.user.bidang, role: state.user.role
   });
   if (!res.success) throw new Error(res.message);
-  state.teamData = res.data;
+  // Simpan snapshot original untuk deteksi perubahan
+  state.teamData = res.data.map(it => ({
+    ...it,
+    _origNama : it.nama,
+    _origTugas: it.tugas
+  }));
   drawTeamList();
 }
 
 function drawTeamList() {
   const opts = state.masterOptions || { names: [], tugas: [] };
-  let html = `<datalist id="namaList">${(opts.names||[]).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`;
+
+  let html = `<datalist id="namaList">${(opts.names||[]).map(n =>
+    `<option value="${esc(n)}">`).join('')}</datalist>`;
+  html += `<datalist id="tugasList">${(opts.tugas||[]).map(t =>
+    `<option value="${esc(t)}">`).join('')}</datalist>`;
+
   html += `<div class="space-y-3" id="teamList">`;
 
   if (!state.teamData.length) {
     html += `<p class="text-center text-slate-400 text-sm py-8">Belum ada anggota</p>`;
   }
+
   state.teamData.forEach((it, idx) => {
     html += `
       <div class="bg-white rounded-lg shadow-sm p-4" data-idx="${idx}">
         <div class="flex items-center justify-between mb-2">
-          <input class="t-nama flex-1 font-semibold text-slate-800 text-sm border-b border-transparent focus:border-blue-500 focus:outline-none"
+          <input class="t-nama flex-1 font-semibold text-slate-800 text-sm
+                        border-b border-transparent focus:border-blue-500 focus:outline-none"
                  list="namaList" value="${esc(it.nama||'')}" placeholder="Nama">
           <button class="t-del ml-2 text-red-500 p-2 hover:bg-red-50 rounded transition">
             <i class="fas fa-trash"></i></button>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <select class="t-tugas px-2 py-1.5 border border-slate-300 rounded-lg text-sm">
-            <option value="">Tugas</option>
-            ${(opts.tugas||[]).map(t =>
-              `<option value="${esc(t)}" ${t===it.tugas?'selected':''}>${esc(t)}</option>`).join('')}
-          </select>
+          <input class="t-tugas px-2 py-1.5 border border-slate-300 rounded-lg text-sm"
+                 list="tugasList" value="${esc(it.tugas||'')}" placeholder="Tugas">
           <select class="t-status px-2 py-1.5 border border-slate-300 rounded-lg text-sm">
             <option value="Aktif"    ${it.status==='Aktif'?'selected':''}>Aktif</option>
             <option value="Nonaktif" ${it.status==='Nonaktif'?'selected':''}>Nonaktif</option>
@@ -322,32 +328,83 @@ function drawTeamList() {
         </div>
       </div>`;
   });
-  html += `<button id="addMember" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg mt-2 font-semibold transition">
-             <i class="fas fa-plus mr-2"></i>Tambah Anggota</button></div>`;
+
+  html += `<button id="addMember"
+    class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg mt-2 font-semibold transition">
+    <i class="fas fa-plus mr-2"></i>Tambah Anggota</button>`;
+  html += `<button id="saveTeam"
+    class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-lg mt-2 font-semibold transition">
+    <i class="fas fa-save mr-2"></i>Simpan Data Anggota</button>`;
+  html += `</div>`;
+
   $('#content').innerHTML = html;
 
+  /* --- Hapus baris --- */
   $$('#teamList .t-del').forEach((btn, idx) => {
     btn.addEventListener('click', async () => {
       const row = state.teamData[idx];
       if (!confirm('Hapus anggota ini?')) return;
-      if (row._row) {
-        await apiCall('deleteTeam', { row: row._row });
-      }
-      state.teamData.splice(idx, 1);
-      drawTeamList();
-      toast('Terhapus');
+      try {
+        if (row._row) {
+          await apiCall('deleteTeam', { row: row._row });
+          const r = await apiCall('getTeam', {
+            jenjang: state.user.jenjang, bidang: state.user.bidang, role: state.user.role
+          });
+          if (r.success) {
+            state.teamData = r.data.map(it => ({
+              ...it,
+              _origNama : it.nama,
+              _origTugas: it.tugas
+            }));
+          }
+        } else {
+          collectTeamData();
+          state.teamData.splice(idx, 1);
+        }
+        drawTeamList();
+        toast('Terhapus');
+      } catch (e) { toast('Gagal: ' + e.message); }
     });
   });
 
+  /* --- Tambah anggota (FIX: collect dulu) --- */
   $('#addMember').addEventListener('click', () => {
+    collectTeamData();
     state.teamData.push({
-      jenjang: state.user.jenjang, bidang: state.user.bidang,
-      nama: '', tugas: '', status: 'Aktif', _new: true
+      jenjang: state.user.jenjang,
+      bidang : state.user.bidang,
+      nama   : '',
+      tugas  : '',
+      status : 'Aktif',
+      _new   : true,
+      _origNama : '',
+      _origTugas: ''
     });
     drawTeamList();
     const cards = $$('#teamList [data-idx]');
-    const last = cards[cards.length-1];
+    const last = cards[cards.length - 1];
     if (last) last.querySelector('.t-nama').focus();
+  });
+
+  /* --- Tombol Simpan eksplisit --- */
+  $('#saveTeam').addEventListener('click', async () => {
+    const btn = $('#saveTeam');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Menyimpan...';
+    try {
+      const ok = await saveTeamData();
+      if (ok) {
+        drawTeamList();
+        toast('Data anggota tersimpan');
+      } else {
+        toast('Tidak ada data untuk disimpan');
+      }
+    } catch (e) {
+      toast('Gagal: ' + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-save mr-2"></i>Simpan Data Anggota';
+    }
   });
 }
 
@@ -356,24 +413,57 @@ function collectTeamData() {
     const idx = Number(card.dataset.idx);
     if (!state.teamData[idx]) return;
     state.teamData[idx].nama   = card.querySelector('.t-nama').value.trim();
-    state.teamData[idx].tugas  = card.querySelector('.t-tugas').value;
+    state.teamData[idx].tugas  = card.querySelector('.t-tugas').value.trim();
     state.teamData[idx].status = card.querySelector('.t-status').value;
   });
 }
 
 async function saveTeamData() {
-  if (state.tab !== 'team') return;
   collectTeamData();
-  const items = state.teamData.filter(x => x.nama && x.tugas);
-  if (!items.length) return;
+  const items = state.teamData
+    .filter(x => x.nama && x.tugas)
+    .map(it => {
+      const obj = {
+        jenjang: it.jenjang,
+        bidang : it.bidang,
+        nama   : it.nama,
+        tugas  : it.tugas,
+        status : it.status
+      };
+      if (it._row) {
+        obj._row = it._row;
+        // Kirim _oldNama/_oldTugas HANYA jika berubah → memicu propagasi Data
+        if (it._origNama  !== it.nama)  obj._oldNama  = it._origNama;
+        if (it._origTugas !== it.tugas) obj._oldTugas = it._origTugas;
+      } else {
+        obj._new = true;
+      }
+      return obj;
+    });
+
+  if (!items.length) return false;
+
   for (const it of items) {
-    if (it._new) { it.jenjang = state.user.jenjang; it.bidang = state.user.bidang; }
+    if (it._new) {
+      it.jenjang = state.user.jenjang;
+      it.bidang  = state.user.bidang;
+    }
   }
+
   await apiCall('saveTeam', { items });
+
+  // Reload + refresh snapshot original
   const r = await apiCall('getTeam', {
     jenjang: state.user.jenjang, bidang: state.user.bidang, role: state.user.role
   });
-  if (r.success) state.teamData = r.data;
+  if (r.success) {
+    state.teamData = r.data.map(it => ({
+      ...it,
+      _origNama : it.nama,
+      _origTugas: it.tugas
+    }));
+  }
+  return true;
 }
 
 /* ================= CREAT (SCORING) ================= */
@@ -578,6 +668,7 @@ function drawUsersList() {
     });
   });
   $('#addUser').addEventListener('click', () => {
+    collectUsersData();
     state.usersData.push({
       jenjang:'SMP', bidang:'', nama:'', tugas:'',
       username:'', password:'', role:'Kabid', _new:true
@@ -650,6 +741,7 @@ function drawMastersList() {
     });
   });
   $('#addMaster').addEventListener('click', () => {
+    collectMastersData();
     state.mastersData.push({
       jenjang:'', bidang:'', nama:'', tugas:'', periode:'', menu:'', _new:true
     });
